@@ -1,7 +1,6 @@
 package org.zbaudoin.filesimilarity.infrastructure.config;
 
 import org.zbaudoin.filesimilarity.domain.config.AppConfig;
-import org.zbaudoin.filesimilarity.domain.comparison.ComparisonStrategy;
 import org.zbaudoin.filesimilarity.infrastructure.comparison.strategy.FileContentComparisonStrategy;
 import org.zbaudoin.filesimilarity.infrastructure.comparison.strategy.FileNameComparisonStrategy;
 import org.zbaudoin.filesimilarity.infrastructure.comparison.strategy.ImageContentComparisonStrategy;
