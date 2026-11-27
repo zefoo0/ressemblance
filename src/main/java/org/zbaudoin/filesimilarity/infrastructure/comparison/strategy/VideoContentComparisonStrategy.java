@@ -7,16 +7,21 @@ import org.zbaudoin.filesimilarity.domain.comparison.FileComparison;
 import org.zbaudoin.filesimilarity.infrastructure.comparison.video.VideoComparisonService;
 
 import java.io.File;
-import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.Future;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 public class VideoContentComparisonStrategy extends AbstractComparisonStrategy {
 
     private static final int PROGRESSION_EMPREINTE = 10;
     private static final int PROGRESSION_COMPARE = 1;
+    private static final long MINIMUM_VIDEO_SIZE_BYTES = 5L * 1024 * 1024;
 
-    private static final Set<String> DEFAULT = Set.of("AVI", "MOV", "FLV", "WMV", "MP4", "MPG");
+    private static final Set<String> DEFAULT = Set.of("AVI", "MOV", "FLV", "WMV", "MP4", "MPG",
+            "MPEG", "MKV", "M4V", "WEBM", "OGV", "VOB");
     private final VideoComparisonService service = new VideoComparisonService();
 
     public VideoContentComparisonStrategy() {
@@ -30,7 +35,9 @@ public class VideoContentComparisonStrategy extends AbstractComparisonStrategy {
 
     @Override
     public int getTotalProgressUnits(ComparisonBatch comparisons) {
-        return comparisons.getAllFiles().size() * PROGRESSION_EMPREINTE + comparisons.size() * PROGRESSION_COMPARE;
+        ComparisonBatch comparisonsToProcess = filterComparisonsByFileSize(comparisons);
+        return comparisonsToProcess.getAllFiles().size() * PROGRESSION_EMPREINTE
+                + comparisons.size() * PROGRESSION_COMPARE;
     }
 
     @Override
@@ -42,7 +49,10 @@ public class VideoContentComparisonStrategy extends AbstractComparisonStrategy {
         try {
             progress.checkCancellation();
             progress.setCurrentSubtask("Calcul des empreintes");
-            int fingerprintsToCompute = service.scheduleFingerprints(comparisons.getAllFiles());
+            ComparisonBatch comparisonsToProcess = filterComparisonsByFileSize(comparisons);
+            setZeroResultForSmallFiles(comparisons, comparisonsToProcess);
+            Set<File> filesToFingerprint = comparisonsToProcess.getAllFiles();
+            int fingerprintsToCompute = service.scheduleFingerprints(filesToFingerprint);
             int fingerprintsCompleted = 0;
             while (fingerprintsCompleted < fingerprintsToCompute) {
                 progress.checkCancellation();
@@ -54,7 +64,7 @@ public class VideoContentComparisonStrategy extends AbstractComparisonStrategy {
             }
 
             progress.setCurrentSubtask("Comparaison");
-            for (FileComparison comparison : comparisons) {
+            for (FileComparison comparison : comparisonsToProcess) {
                 progress.checkCancellation();
                 if (comparison.canImproveResult()) {
                     try {
@@ -66,6 +76,7 @@ public class VideoContentComparisonStrategy extends AbstractComparisonStrategy {
                 }
                 progress.plus(PROGRESSION_COMPARE);
             }
+            progress.plus((comparisons.size() - comparisonsToProcess.size()) * PROGRESSION_COMPARE);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             CancellationException cancellation = new CancellationException("Calcul des empreintes vidéo interrompu");
@@ -74,6 +85,26 @@ public class VideoContentComparisonStrategy extends AbstractComparisonStrategy {
         } finally {
             service.finishCompare();
         }
+    }
+
+    private void setZeroResultForSmallFiles(ComparisonBatch comparisons, ComparisonBatch comparisonsToProcess) {
+        Set<FileComparison> processableComparisons = new HashSet<>(comparisonsToProcess);
+        for (FileComparison comparison : comparisons) {
+            if (!processableComparisons.contains(comparison) && comparison.canImproveResult()) {
+                setResult(comparison, 0);
+            }
+        }
+    }
+
+    private ComparisonBatch filterComparisonsByFileSize(ComparisonBatch comparisons) {
+        List<FileComparison> comparisonsToProcess = comparisons.stream()
+                .filter(comparison -> !isSmallVideo(comparison.getFile1()) && !isSmallVideo(comparison.getFile2()))
+                .collect(Collectors.toList());
+        return new ComparisonBatch(comparisonsToProcess);
+    }
+
+    private boolean isSmallVideo(File file) {
+        return file.isFile() && file.length() < MINIMUM_VIDEO_SIZE_BYTES;
     }
 
     private int compare(File f1, File f2) throws ComparisonException {
