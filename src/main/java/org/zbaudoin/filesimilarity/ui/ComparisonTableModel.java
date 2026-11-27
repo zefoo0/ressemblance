@@ -12,6 +12,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.StringJoiner;
+import java.util.stream.Collectors;
 
 final class ComparisonTableModel extends AbstractTableModel {
     private static final long serialVersionUID = 1L;
@@ -44,7 +45,9 @@ final class ComparisonTableModel extends AbstractTableModel {
     }
 
     void setComparisonLines(List<FileComparison> lines) {
-        comparisonLines = new ComparisonBatch(lines);
+        comparisonLines = new ComparisonBatch(lines.stream()
+                .filter(line -> line.getResult() == null || line.getResult().getSimilarite() != 0)
+                .collect(Collectors.toList()));
         fireTableDataChanged();
     }
 
